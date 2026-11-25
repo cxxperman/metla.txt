@@ -579,6 +579,32 @@ namespace DevTxt.Metla
                 l.OnCommand("show", HubLink.Msg("page", "bin"), "dock");
                 Check(at == "bin" && plain == 1, "show with page bin goes to the recycle-bin question");
 
+                // Меню верхней полосы: metla.menu и menu.run
+                var menu = AppHub.MenuData();
+                var mitems = (object[])menu["items"];
+                var mkeys = new List<string>();
+                foreach (object o in mitems) mkeys.Add((string)((Dictionary<string, object>)o)["key"]);
+                Check(string.Join(",", mkeys.ToArray()) == "show,scan,startup,-,bin" && mitems.Length <= 8, "metla.menu: show, scan, startup, line, bin");
+                Check(((object[])menu["processes"]).Length == 1 && (string)((object[])menu["processes"])[0] == "Metla", "metla.menu is for the process Metla");
+                Check(Array.IndexOf(l.Commands, "menu.run") >= 0, "menu.run is declared");
+                bool menuClean = false;
+                foreach (object o in mitems)
+                {
+                    var mi = (Dictionary<string, object>)o;
+                    if (mi.ContainsKey("danger") || (mi.ContainsKey("label") && (((string)mi["label"]).Contains("Очист") || ((string)mi["label"]).Contains("Удал")))) menuClean = true;
+                }
+                Check(!menuClean, "no item of metla.menu cleans or is marked danger");
+                at = null; plain = 0; opened = 0;
+                src.Open = delegate { opened++; };
+                Check(l.OnCommand("menu.run", HubLink.Msg("key", "bin"), "dock") == null && at == "bin" && plain == 0 && opened == 0, "menu.run bin only opens the question sheet, nothing is cleaned or opened");
+                l.OnCommand("menu.run", HubLink.Msg("key", "scan"), "dock");
+                Check(at == "scan", "menu.run scan opens the scan page");
+                l.OnCommand("menu.run", HubLink.Msg("key", "startup"), "dock");
+                Check(at == "startup", "menu.run startup opens the startup page");
+                l.OnCommand("menu.run", HubLink.Msg("key", "show"), "dock");
+                Check(plain == 1, "menu.run show opens the window");
+                Check(Throws(delegate { l.OnCommand("menu.run", HubLink.Msg("key", "clean"), "dock"); }) && Throws(delegate { l.OnCommand("menu.run", new Dictionary<string, object>(), "dock"); }), "an unknown menu key is refused");
+
                 // Вопрос про корзину: в снимке ровно корзина, что бы ни было выбрано в окне
                 List<Category> cats = Scanner.Categories();
                 foreach (Category c in cats) { c.Bytes = 100; c.Count = 1; c.On = true; }

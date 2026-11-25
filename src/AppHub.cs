@@ -1,6 +1,7 @@
 // metla.txt. AppHub.cs — связь с core.txt, лаунчером dev.txt™. Он держит на этом компьютере хаб (127.0.0.1:42080).
 // Приложение отдаёт туда повседневную настройку (напоминание) и итог последней проверки («metla.found»),
 // принимает оттуда изменения и общий вид: «Меньше движения» для всех приложений разом.
+// Для верхней полосы dock.txt — меню приложения «metla.menu» и команда menu.run (открывает те же страницы, что show).
 // Для дока dock.txt — корзина Windows: «metla.bin» (сколько в ней лежит) и команда bin.open (Bin.cs).
 // Семья (Family.cs): пока core.txt держит общий значок в трее, своего у metla.txt нет — её пункты («Открыть», «Проверить диск»)
 // стоят в меню core.txt (metla.tray); напоминание уходит на остров kapsula.txt; «Не беспокоить» и игру сообщает core.txt.
@@ -15,7 +16,7 @@ namespace DevTxt.Metla
 {
     static class AppHub
     {
-        public const string Topic = Program.Id + ".settings", FoundTopic = Program.Id + ".found", BinTopic = Program.Id + ".bin";
+        public const string Topic = Program.Id + ".settings", FoundTopic = Program.Id + ".found", BinTopic = Program.Id + ".bin", MenuTopic = Program.Id + ".menu";
 
         static HubLink link;
         static Family family;
@@ -65,6 +66,33 @@ namespace DevTxt.Metla
                     "hint", "Пока включено, metla.txt остаётся в фоне и раз в день сама проверяет диск. Удаляете всё равно только вы", "value", Prefs.Remind)
             };
             return HubLink.Msg("groups", new object[] { HubLink.Msg("title", "", "items", items) });
+        }
+
+        // Меню для верхней полосы dock.txt («metla.menu»): раздел появляется, пока впереди окно metla.txt.
+        // Пункты только открывают страницы (те же, что команда show с page); сами ничего не чистят — удаляет лишь «Удалить» в листе.
+        public static Dictionary<string, object> MenuData()
+        {
+            var items = new object[]
+            {
+                HubLink.Msg("key", "show", "label", "Открыть"),
+                HubLink.Msg("key", "scan", "label", "Найти, что занимает место…"),
+                HubLink.Msg("key", "startup", "label", "Автозапуск Windows…"),
+                HubLink.Msg("key", "-"),
+                HubLink.Msg("key", "bin", "label", "Корзина…")
+            };
+            return HubLink.Msg("processes", new object[] { "Metla" }, "items", items);
+        }
+
+        // Пункт меню полосы: тот же путь, что у show; незнакомый ключ — исключение, его текст уйдёт ответом «не получилось»
+        static void RunMenu(string key)
+        {
+            if (key == "show") { if (Show != null) Show(); }
+            else if (key == "scan" || key == "startup" || key == "bin")
+            {
+                if (ShowAt != null) ShowAt(key);
+                else if (Show != null) Show();
+            }
+            else throw new Exception("такого пункта нет");
         }
 
         // Меняет настройку по её ключу. Вызывается в потоке окна; незнакомый ключ или не то значение — исключение,
@@ -122,7 +150,7 @@ namespace DevTxt.Metla
         {
             var l = new HubLink(Program.Id, Program.Name, Program.VersionText, port);
             l.Topics = new string[] { "hub.theme" };
-            l.Commands = new string[] { "settings.set", "show", "bin.open" };   // команды, которая чистит, нет и не будет (CLAUDE.md)
+            l.Commands = new string[] { "settings.set", "show", "bin.open", "menu.run" };   // команды, которая чистит, нет и не будет (CLAUDE.md)
             l.OnCommand = Command;
             l.OnState = delegate(string topic, object data, string from)
             {
@@ -158,6 +186,7 @@ namespace DevTxt.Metla
             Prefs.Changed += Publish;   // настройку поменяли в самом окне — страница в core.txt тоже обновится
             link.Start();
             Publish();                  // хаба ещё нет — клиент запомнит и повторит после подключения
+            link.State(MenuTopic, MenuData());
             if (found != null) link.State(FoundTopic, found);
             if (Bin != null && bin == null)
             {
@@ -204,6 +233,14 @@ namespace DevTxt.Metla
                         return;
                     }
                     object key, value;
+                    if (name == "menu.run")
+                    {
+                        object k = null;
+                        if (args != null) args.TryGetValue("key", out k);
+                        try { RunMenu(k as string); }
+                        finally { if (link != null) link.State(MenuTopic, MenuData()); }   // после пункта меню — заново
+                        return;
+                    }
                     args.TryGetValue("key", out key);
                     args.TryGetValue("value", out value);
                     int before = published;
