@@ -7,6 +7,9 @@
 //   --sheet [bin]       для снимка: показать вопрос перед очисткой (bin — только про корзину, как по show {page:"bin"});  --expand id — раскрыть категорию;  --scroll N — прокрутить
 //   --state имя         для снимка в --demo: scan (идёт проверка) | clean (идёт очистка) | done (итог очистки) | loading (списки читаются)
 //   --menu              для снимка: вместо окна — меню своего значка в трее
+//   --record папка      записать короткую сцену с выдуманными данными в кадры PNG (0001.png, 0002.png…, 25 к/с) для GIF
+//                       в README; окна на экране нет. Сама включает --demo. Папка — пустая: прежние кадры не удаляются.
+//   --scene имя         какую сцену записать: hero (по умолчанию) | clean | startup | programs
 //   --scan-only         настоящая проверка только для чтения: печатает итоги по категориям и выходит, ничего не удаляя
 //   --selftest          проверить правила удаления на собственной временной папке, настройки и работу без хаба; код выхода 0 — всё в порядке
 //   --headless          запуститься без окна: только связь с хабом (для проверок протокола)
@@ -63,6 +66,18 @@ namespace DevTxt.Metla
             catch { }
             if (Array.IndexOf(args, "--selftest") >= 0) return SelfTest.Run();
             if (Array.IndexOf(args, "--scan-only") >= 0) return ScanOnly();
+
+            // Запись сцены: всегда выдуманное состояние — без настроек на диске, без удаления, без хаба и трея
+            string record = Arg(args, "--record");
+            if (record == null && Array.IndexOf(args, "--record") >= 0) { Console.Error.WriteLine("Укажите папку для кадров: --record папка"); return 2; }
+            if (record != null)
+            {
+                Prefs.Persist = false;
+                Safe.Armed = false;
+                var rec = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Ui.Styles(rec.Resources);
+                return Recorder.Run(rec, record, Arg(args, "--scene"));
+            }
 
             int page = MainWindow.POverview;
             string pageName = Arg(args, "--page");

@@ -256,7 +256,7 @@ namespace DevTxt.Metla
             Row(stack, Text("Перед большой уборкой создайте точку восстановления", "Это делает сама Windows в окне «Защита системы» — metla.txt точками восстановления не управляет", false), open.Root);
         }
 
-        public void CountUp() { count = w.IsVisible; }
+        public void CountUp() { count = w.Shown; }
 
         // Только ход работы: подпись под числом и полоса. Вызывается на каждый шаг проверки и очистки.
         public void Tick()
@@ -462,6 +462,13 @@ namespace DevTxt.Metla
 
         public void Expand(string id) { open.Add(id); Update(); }
 
+        // Переключатель категории — для записи сцен (Recorder.cs)
+        internal FrameworkElement SwitchOf(string id)
+        {
+            CatRow r = rows.Find(delegate(CatRow x) { return x.Id == id; });
+            return r == null ? null : r.Sw.Root;
+        }
+
         // Показать строку категории: страница прокручивается к ней
         public void Reveal(string id)
         {
@@ -565,6 +572,13 @@ namespace DevTxt.Metla
         }
 
         public override Panel Entrance { get { return body; } }
+
+        // Переключатель записи по её имени — для записи сцен (Recorder.cs)
+        internal FrameworkElement SwitchOf(string name)
+        {
+            foreach (KeyValuePair<StartupEntry, Switch> p in switches) if (p.Key.Name == name) return p.Value.Root;
+            return null;
+        }
 
         // managed — приложение dev.txt, а core.txt установлен: переключателя нет, только «включено» или «отключено»
         void Entry(StartupEntry entry, bool managed)
@@ -701,6 +715,8 @@ namespace DevTxt.Metla
         }
 
         public override Panel Entrance { get { return list; } }
+
+        internal Field Search { get { return search; } }   // для записи сцен (Recorder.cs)
 
         Border MakeRow(Prog p)
         {

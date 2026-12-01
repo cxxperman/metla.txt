@@ -46,10 +46,45 @@ namespace DevTxt.Metla
             BinChecks();
             TrayHoldChecks();
             Reminders();
+            RecorderChecks();
             Check(!Safe.Armed && Safe.Fence == null, "deletion is switched off again after every check");
 
             Console.WriteLine(failed == 0 ? "all passed (" + passed + " checks)" : failed + " failed, " + passed + " passed");
             return failed == 0 ? 0 : 1;
+        }
+
+        // Запись сцен (--record): имена сцен, путь курсора и отказ писать в папку, где уже есть кадры
+        static void RecorderChecks()
+        {
+            Check(Recorder.SceneName(null) == "hero" && Recorder.SceneName("") == "hero", "--scene without a name is hero");
+            Check(Recorder.SceneName("clean") == "clean" && Recorder.SceneName("startup") == "startup" && Recorder.SceneName("programs") == "programs", "--scene knows every scene");
+            Check(Recorder.SceneName("nope") == null && Recorder.SceneName("Hero") == null, "--scene refuses an unknown name");
+
+            Check(Recorder.Smooth(0) == 0 && Recorder.Smooth(1) == 1 && Math.Abs(Recorder.Smooth(0.5) - 0.5) < 1e-9 && Recorder.Smooth(-1) == 0 && Recorder.Smooth(2) == 1, "Smooth: 0, ½ and 1 stay put, outside is clamped");
+            double[] k = { 100, 10, 20, 300, 50, 60, 500, 50, 0 };
+            System.Windows.Point a = Recorder.Track(0, k), b = Recorder.Track(100, k), c = Recorder.Track(200, k), d = Recorder.Track(300, k), e = Recorder.Track(400, k), f = Recorder.Track(900, k);
+            Check(a.X == 10 && a.Y == 20 && b.X == 10 && b.Y == 20, "Track: before the first key the pointer waits at it");
+            Check(Math.Abs(c.X - 30) < 1e-9 && Math.Abs(c.Y - 40) < 1e-9, "Track: halfway between keys is the midpoint, got " + c);
+            Check(d.X == 50 && d.Y == 60 && Math.Abs(e.X - 50) < 1e-9 && Math.Abs(e.Y - 30) < 1e-9, "Track: keys are hit exactly, the next leg starts from there");
+            Check(f.X == 50 && f.Y == 0, "Track: after the last key the pointer stays at it");
+
+            // Папка самопроверки: пустая — можно; с кадром — отказ; другие файлы не мешают
+            string dir = Path.Combine(Path.GetTempPath(), "metla-selftest-rec-" + Process.GetCurrentProcess().Id);
+            try
+            {
+                Check(!Recorder.HasFrames(dir), "a missing frame folder has no frames");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "notes.txt"), "");
+                File.WriteAllText(Path.Combine(dir, "shot.png"), "");
+                Check(!Recorder.HasFrames(dir), "other files do not count as frames");
+                File.WriteAllText(Path.Combine(dir, "0001.png"), "");
+                Check(Recorder.HasFrames(dir), "a folder with 0001.png is refused, old frames are not deleted");
+                Check(File.Exists(Path.Combine(dir, "0001.png")), "the old frame is still there");
+            }
+            finally
+            {
+                try { foreach (string f2 in new[] { "notes.txt", "shot.png", "0001.png" }) File.Delete(Path.Combine(dir, f2)); Directory.Delete(dir, false); } catch { }
+            }
         }
 
         static void Formatting()

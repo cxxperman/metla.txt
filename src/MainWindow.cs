@@ -41,6 +41,8 @@ namespace DevTxt.Metla
         internal string Notice;                    // последняя ошибка — показывается в строке состояния до следующего удачного действия
         internal string Info;                      // короткое спокойное сообщение в строке состояния («Корзина пуста…»); гаснет при следующем действии
         internal bool LoadingStartup, LoadingProgs;
+        internal bool Recording;                   // содержимое окна стоит в кадре записи (--record): само окно не показано, а движение идёт
+        HashSet<string> recClean;                  // запись: что «удаляется» сейчас (ход очистки ведёт сцена)
 
         readonly TextBlock footer = Ui.T("", Tokens.Size.Caption, Ui.Label3, FontWeights.Normal);
         readonly Btn mainBtn = new Btn(), secondBtn = new Btn();
@@ -62,7 +64,7 @@ namespace DevTxt.Metla
         int page;
         bool quitting, firstScanDone, sheetOpen;
         int sheetToken;               // номер открытого листа: по нему отложенное закрытие узнаёт, что лист уже другой
-        Btn sheetCancel;
+        Btn sheetCancel, sheetConfirm;
         FrameworkElement sheetCard;
         IInputElement sheetReturn;    // куда вернуть фокус после листа
         Prog pendingUninstall;        // программа, для которой запущено удаление: список обновится, когда вы вернётесь в окно
@@ -215,7 +217,7 @@ namespace DevTxt.Metla
         // Строки открытой страницы появляются волной (общий приём из Ui.cs); на снимках и без окна — сразу на месте
         void Enter()
         {
-            if (!IsVisible) return;
+            if (!Shown) return;
             Page p = page == POverview ? (Page)overview : page == PClean ? (Page)clean : page == PStartup ? (Page)startup : programs;
             Motion.Enter(p.Root);   // страница поднимается снизу, как в «Параметрах» Windows 11
             Motion.Stagger(p.Entrance);
@@ -423,6 +425,7 @@ namespace DevTxt.Metla
         {
             if (Busy) return;
             Notice = null; Info = null;
+            if (DemoMode && Recording) { RecCleanStart(cats, ids); return; }   // в записи ход очистки ведёт сцена
             if (DemoMode) { Last = Demo.Clean(this, ids); FinishScan(false); return; }
             Busy = true;
             Cleaning = true;
@@ -489,6 +492,7 @@ namespace DevTxt.Metla
             if (!sheetOpen) sheetReturn = Keyboard.FocusedElement;
             sheetOpen = true;
             sheetCancel = no;
+            sheetConfirm = yes;
             sheetCard = card;
             sheetLayer.BeginAnimation(UIElement.OpacityProperty, null);
             sheetLayer.Opacity = 1;
@@ -497,7 +501,7 @@ namespace DevTxt.Metla
             sheetLayer.Children.Add(dim);
             sheetLayer.Children.Add(card);
             sheetLayer.Visibility = Visibility.Visible;
-            if (IsVisible) Motion.GrowFrom(card, new Point(0.5, 0.5));
+            if (Shown) Motion.GrowFrom(card, new Point(0.5, 0.5));
             // Фокус — на «Отмена»: случайный Enter ничего не удалит
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate { if (sheetOpen && token == sheetToken) Keyboard.Focus(no.Root); }));
         }
@@ -510,6 +514,7 @@ namespace DevTxt.Metla
             // Отложено: если лист закрыт «Удалить», очистка успеет начаться первой, и проверка не помешает ей
             if (!DemoMode && firstScanDone && !Scanned) Dispatcher.BeginInvoke(new Action(delegate { if (!Scanned && !Busy && !sheetOpen) StartScan(); }));
             sheetCancel = null;
+            sheetConfirm = null;
             sheetCard = null;
             int token = ++sheetToken;
             IInputElement back = sheetReturn;
@@ -872,6 +877,74 @@ namespace DevTxt.Metla
             else if (state == "clean") { Busy = true; Cleaning = true; CleanDone = 2816; CleanTotal = 4264; }
             else if (state == "done") Last = Demo.Clean(this, Scanner.Snapshot(Cats));
             else if (state == "loading") { StartupItems = null; Progs = null; LoadingStartup = true; LoadingProgs = true; }
+        }
+
+        // Окно на экране — или его содержимое стоит в кадре записи: тогда страницы появляются и числа набегают, как на экране
+        internal bool Shown { get { return IsVisible || Recording; } }
+
+        // ───────── Для записи сцен (--record, только вместе с demo) ─────────
+        // Части окна, по которым ходит выдуманный курсор (Recorder.cs)
+        internal OverviewPage OverviewView { get { return overview; } }
+        internal CleanPage CleanView { get { return clean; } }
+        internal StartupPage StartupView { get { return startup; } }
+        internal ProgramsPage ProgramsView { get { return programs; } }
+        internal Border MainButton { get { return mainBtn.Root; } }
+        internal Border SheetConfirm { get { return sheetConfirm == null ? null : sheetConfirm.Root; } }
+
+        // Проверка в demo мгновенная — в записи она растянута: сначала «Проверяю: …» по категориям, потом итог
+        internal void RecScanStart()
+        {
+            if (!DemoMode) return;
+            Notice = null; Info = null; Last = null;
+            Scanned = false; Busy = true; BusyText = "Проверяю…";
+            RenderAll();
+        }
+
+        internal void RecScanStep(string title)
+        {
+            if (!DemoMode || !Busy) return;
+            BusyText = "Проверяю: " + title.ToLowerInvariant() + "…";
+            Tick();
+        }
+
+        internal void RecScanDone()
+        {
+            if (!DemoMode) return;
+            Busy = false; BusyText = null;
+            Demo.Scan(this);
+            FinishScan(true);
+            ScanAt = new DateTime(2026, 11, 18, 9, 30, 0, DateTimeKind.Local).ToUniversalTime();   // время в кадре — выдуманное, как у Demo.Fill
+            RenderAll();
+        }
+
+        // Очистка в записи: тот же ход, что у настоящей (Busy, Cleaning, CleanDone из CleanTotal), только выдуманный
+        void RecCleanStart(List<Category> cats, HashSet<string> ids)
+        {
+            recClean = ids;
+            Busy = true; Cleaning = true;
+            CleanDone = 0; CleanTotal = 0;
+            foreach (Category c in cats) if (ids.Contains(c.Id)) CleanTotal += c.Count;
+            RenderAll();
+        }
+
+        internal bool RecCleaning { get { return recClean != null; } }
+
+        // part — доля сделанного, от 0 до 1
+        internal void RecCleanStep(double part)
+        {
+            if (recClean == null) return;
+            CleanDone = (long)Math.Round(CleanTotal * Math.Max(0, Math.Min(1, part)));
+            Tick();
+        }
+
+        internal void RecCleanDone()
+        {
+            if (recClean == null) return;
+            HashSet<string> ids = recClean;
+            recClean = null;
+            Busy = false; Cleaning = false; BusyText = null;
+            Last = Demo.Clean(this, ids);
+            FinishScan(false);
         }
 
         // Меню своего значка в трее — в файл PNG, не показывая его на экране (--shot вместе с --menu)
